@@ -1,0 +1,9 @@
+# Sample prompts. Replace or expand these lines, or run the script with --generate=150 to auto-generate prompts.
+
+Explain the concept of dependency injection in simple terms.
+Summarize the benefits of using caching in web apps.
+Give three examples of test cases for a login form.
+Write a short poem (4 lines) about code and coffee.
+Provide a one-paragraph explanation of how OAuth 2.0 works.
+
+# End of sample prompts

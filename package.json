@@ -1,0 +1,26 @@
+{
+  "name": "aeo-_code_backend",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "send-prompts": "node scripts/send_prompts.js",
+    "seed": "node client/prismaclient.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@google/genai": "^1.29.0",
+    "@prisma/client": "^6.19.0",
+    "axios": "^1.13.2",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "openai": "^6.8.1"
+  },
+  "devDependencies": {
+    "prisma": "^6.19.0"
+  }
+}

@@ -1,0 +1,331 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+
+
+
+// schema.prisma - Complete Database Schema for AEO System
+generator client {
+provider = "prisma-client-js"
+}
+datasource db {
+provider = "postgresql"
+url      = env("DATABASE_URL")
+}
+// ============================================
+// CORE TABLES
+// ============================================
+enum JobStatus {
+INITIALIZING
+PROMPTS_LOADED
+LLM_PROCESSING
+LLM_PROCESSING_COMPLETE
+ANALYZING
+GENERATING_REPORT
+COMPLETED
+FAILED
+FAILED_ANALYSIS
+}
+// Main analysis job tracking
+model AnalysisJob {
+id                String    @id @default(uuid())
+userId            String
+clientCompanyName String
+industryCategory  String?
+status            JobStatus @default(INITIALIZING)
+createdAt         DateTime  @default(now())
+completedAt       DateTime?
+reportUrl         String?
+estimatedTime     String?
+// Relationships
+clientVariations  ClientNameVariation[]
+promptResponses   PromptResponse[]
+competitors       JobCompetitor[]
+scores            LLMScore[]
+categoryScores    CategoryScore[]
+dashboardData     DashboardData?
+recommendations   Recommendation[]
+chartData         ChartData[]
+@@index([userId])
+@@index([status])
+@@index([createdAt])
+}
+// Store client company name variations
+model ClientNameVariation {
+id        String      @id @default(uuid())
+jobId     String
+variation String
+createdAt DateTime    @default(now())
+job       AnalysisJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+@@index([jobId])
+}
+// ============================================
+// PROMPT MANAGEMENT
+// ============================================
+// 150 predefined prompts
+model Prompt {
+id          String   @id @default(uuid())
+promptText  String   @db.Text
+promptType  String?  // Optional pre-categorization
+category    String?  // AI-assigned category
+orderIndex  Int      // 1-150
+createdAt   DateTime @default(now())
+// Relationships
+responses   PromptResponse[]
+@@index([category])
+@@index([orderIndex])
+}
+// Each prompt × LLM combination response
+model PromptResponse {
+id           String   @id @default(uuid())
+jobId        String
+promptId     String
+llmProvider  String   // 'openai', 'gemini', 'perplexity', 'claude'
+llmModel     String   // 'gpt-4o', 'gemini-2.5-pro', etc.
+responseText String   @db.Text
+status       ResponseStatus @default(PENDING)
+timestamp    DateTime @default(now())
+// Relationships
+job          AnalysisJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+prompt       Prompt      @relation(fields: [promptId], references: [id])
+clientMention ClientMention?
+competitorMentions CompetitorMention[]
+@@index([jobId])
+@@index([promptId])
+@@index([llmProvider, llmModel])
+@@index([status])
+}
+enum ResponseStatus {
+PENDING
+PROCESSING
+COMPLETED
+FAILED
+RETRYING
+}
+// ============================================
+// MENTION DETECTION
+// ============================================
+// Client mentions detected in responses
+model ClientMention {
+id              String   @id @default(uuid())
+responseId      String   @unique
+mentionPosition Int      // Sentence position (1st, 2nd, 3rd...)
+mentionContext  String   @db.Text // Surrounding text
+mentionType     MentionType
+ranking         Int?     // Overall ranking in response (1-4+)
+points          Int?     // Score points (10, 8, 6, 4, 0)
+createdAt       DateTime @default(now())
+response        PromptResponse @relation(fields: [responseId], references: [id], onDelete: Cascade)
+@@index([responseId])
+@@index([ranking])
+}
+enum MentionType {
+DIRECT_ANSWER
+SUPPORTING_REFERENCE
+COMPARISON
+SEMANTIC
+INFERENCE
+}
+// ============================================
+// COMPETITOR MANAGEMENT
+// ============================================
+// Discovered competitors
+model Competitor {
+id          String   @id @default(uuid())
+name        String   @unique
+industry    String?
+createdAt   DateTime @default(now())
+// Relationships
+variations  CompetitorVariation[]
+jobCompetitors JobCompetitor[]
+mentions    CompetitorMention[]
+@@index([name])
+}
+// Competitor name variations
+model CompetitorVariation {
+id           String     @id @default(uuid())
+competitorId String
+variation    String
+createdAt    DateTime   @default(now())
+competitor   Competitor @relation(fields: [competitorId], references: [id], onDelete: Cascade)
+@@index([competitorId])
+}
+// Many-to-many: Jobs and their competitors
+model JobCompetitor {
+id           String   @id @default(uuid())
+jobId        String
+competitorId String
+totalMentions Int     @default(0)
+totalScore   Int      @default(0)
+avgPosition  Float?
+ranking      Int?     // Competitive ranking (1st, 2nd, 3rd...)
+createdAt    DateTime @default(now())
+job          AnalysisJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+competitor   Competitor  @relation(fields: [competitorId], references: [id])
+@@unique([jobId, competitorId])
+@@index([jobId])
+@@index([competitorId])
+}
+// Competitor mentions in responses
+model CompetitorMention {
+id              String   @id @default(uuid())
+responseId      String
+competitorId    String
+mentionPosition Int      // Sentence position
+mentionContext  String   @db.Text
+ranking         Int      // Ranking in that response (1-4+)
+points          Int      // Score points
+createdAt       DateTime @default(now())
+response        PromptResponse @relation(fields: [responseId], references: [id], onDelete: Cascade)
+competitor      Competitor     @relation(fields: [competitorId], references: [id])
+@@index([responseId])
+@@index([competitorId])
+@@index([ranking])
+}
+// ============================================
+// SCORING & METRICS
+// ============================================
+// LLM-specific performance scores
+model LLMScore {
+id               String   @id @default(uuid())
+jobId            String
+llmProvider      String   // 'openai', 'gemini', 'perplexity', 'claude'
+llmModel         String   // Specific model name
+totalPoints      Int
+maxPoints        Int      @default(1500) // 150 prompts × 10 points
+appearanceRate   Float    // Percentage (0-100)
+avgPosition      Float?
+totalMentions    Int
+consistencyScore Float?   // How consistent across similar prompts
+createdAt        DateTime @default(now())
+job              AnalysisJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+@@unique([jobId, llmProvider, llmModel])
+@@index([jobId])
+}
+// Category-specific performance
+model CategoryScore {
+id              String   @id @default(uuid())
+jobId           String
+category        String   // 'Conversational', 'Factual', etc.
+appearanceRate  Float
+avgPosition     Float?
+totalPoints     Int
+consistencyScore Float?
+status          String?  // 'strong', 'moderate', 'weak'
+createdAt       DateTime @default(now())
+job             AnalysisJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+@@unique([jobId, category])
+@@index([jobId])
+}
+// ============================================
+// DASHBOARD & REPORTING
+// ============================================
+// Aggregated dashboard data (JSON storage)
+model DashboardData {
+id               String   @id @default(uuid())
+jobId            String   @unique
+overallScore     Float
+appearanceRate   Float
+competitiveRank  Int
+totalMentions    Int
+avgPosition      Float
+// JSON fields for complex data
+llmBreakdown     Json     // Array of LLM performance objects
+categoryBreakdown Json    // Array of category performance
+competitiveMatrix Json    // Ranked competitors
+mentionContexts  Json     // Context type distribution
+createdAt        DateTime @default(now())
+updatedAt        DateTime @updatedAt
+job              AnalysisJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+@@index([jobId])
+}
+// Chart-specific data for CubeJS
+model ChartData {
+id          String   @id @default(uuid())
+jobId       String
+chartType   String   // 'bar', 'horizontalBar', 'donut', 'heatmap', 'radar', etc.
+chartTitle  String
+data        Json     // Chart data in CubeJS-compatible format
+config      Json?    // Additional chart configuration
+createdAt   DateTime @default(now())
+job         AnalysisJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+@@index([jobId])
+@@index([chartType])
+}
+// ============================================
+// RECOMMENDATIONS
+// ============================================
+model Recommendation {
+id              String   @id @default(uuid())
+jobId           String
+priority        Priority // HIGH, MEDIUM, LOW
+title           String
+currentState    String   @db.Text
+targetState     String   @db.Text
+actionItems     Json     // Array of action items
+expectedImpact  String
+timeline        String
+effortLevel     EffortLevel
+successMetric   String   @db.Text
+category        String   // 'Content', 'Technical', 'Platform-Specific'
+orderIndex      Int      // Display order
+createdAt       DateTime @default(now())
+job             AnalysisJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+@@index([jobId])
+@@index([priority])
+}
+enum Priority {
+HIGH
+MEDIUM
+LOW
+}
+enum EffortLevel {
+LOW
+MEDIUM
+HIGH
+}
+// ============================================
+// ERROR & LOGGING
+// ============================================
+// Track errors and retries
+model ErrorLog {
+id          String   @id @default(uuid())
+jobId       String?
+errorType   String
+errorMessage String  @db.Text
+stackTrace  String?  @db.Text
+context     Json?    // Additional context
+retryCount  Int      @default(0)
+resolved    Boolean  @default(false)
+createdAt   DateTime @default(now())
+@@index([jobId])
+@@index([errorType])
+@@index([resolved])
+}
+// Track LLM API usage for monitoring
+model APIUsageLog {
+id          String   @id @default(uuid())
+jobId       String?
+llmProvider String
+llmModel    String
+promptCount Int
+tokensUsed  Int?
+cost        Float?
+timestamp   DateTime @default(now())
+@@index([jobId])
+@@index([llmProvider])
+@@index([timestamp])
+}
+// ============================================
+// USER MANAGEMENT (Optional - for future)
+// ============================================
+model User {
+id        String   @id @default(uuid())
+email     String   @unique
+name      String?
+createdAt DateTime @default(now())
+@@index([email])
+}
